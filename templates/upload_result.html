@@ -1,0 +1,59 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Print Order</title>
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+
+<body>
+
+    <main class="container">
+        <section class="upload-card">
+
+            {% if success %}
+
+                <h1>Upload Successful!</h1>
+                <p>Your document has been received.</p>
+
+                <h2>Order Number</h2>
+                <h1>{{ order_id }}</h1>
+
+                <h2>Your Secure Print PIN</h2>
+
+                <div class="pin-display">
+                    {{ pin }}
+                </div>
+
+                <p>
+                    Keep this PIN safe. You will need it
+                    at the kiosk to release your print job.
+                </p>
+
+                <p>PIN expires in 30 minutes.</p>
+
+                <p>File: {{ filename }}</p>
+                <p>Pages: {{ pages }}</p>
+                <p>Copies: {{ copies }}</p>
+
+                <p>Status: UPLOADED</p>
+
+            {% else %}
+
+                <h1>Upload Failed</h1>
+                <p>{{ message }}</p>
+
+            {% endif %}
+
+            <br>
+
+            <a href="/">Back to Home</a>
+
+        </section>
+    </main>
+
+</body>
+</html>

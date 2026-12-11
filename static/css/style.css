@@ -1,0 +1,392 @@
+
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+body {
+    font-family: Arial, sans-serif;
+    background: #f5f6fa;
+    color: #20232a;
+}
+
+.navbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 22px 8%;
+    background: white;
+    border-bottom: 1px solid #e5e7eb;
+}
+
+.logo {
+    font-size: 22px;
+    font-weight: 800;
+    letter-spacing: -1px;
+}
+
+.logo span {
+    color: #4263eb;
+}
+
+.status {
+    font-size: 13px;
+    color: #555;
+}
+
+.status-dot {
+    display: inline-block;
+    height: 9px;
+    width: 9px;
+    background: #22c55e;
+    border-radius: 50%;
+    margin-right: 6px;
+}
+
+.container {
+    max-width: 720px;
+    margin: 65px auto;
+    padding: 0 20px;
+}
+
+.hero {
+    text-align: center;
+    margin-bottom: 35px;
+}
+
+.eyebrow {
+    color: #4263eb;
+    font-size: 12px;
+    font-weight: bold;
+    letter-spacing: 2px;
+    margin-bottom: 15px;
+}
+
+.hero h1 {
+    font-size: 42px;
+    margin-bottom: 15px;
+}
+
+.hero h1 span {
+    color: #4263eb;
+}
+
+.subtitle {
+    color: #777;
+    line-height: 1.6;
+    max-width: 500px;
+    margin: auto;
+}
+
+.upload-card {
+    background: white;
+    padding: 32px;
+    border-radius: 18px;
+    box-shadow: 0 8px 35px rgba(0,0,0,0.05);
+}
+
+.section-heading {
+    margin-bottom: 25px;
+}
+
+.section-heading h2 {
+    font-size: 21px;
+    margin-bottom: 7px;
+}
+
+.section-heading p {
+    color: #888;
+    font-size: 14px;
+}
+
+.upload-area {
+    display: block;
+    text-align: center;
+    border: 2px dashed #cbd5e1;
+    border-radius: 12px;
+    padding: 35px 15px;
+    cursor: pointer;
+    transition: 0.2s;
+}
+
+.upload-area:hover {
+    border-color: #4263eb;
+    background: #f8faff;
+}
+
+.upload-icon {
+    font-size: 35px;
+    color: #4263eb;
+    margin-bottom: 10px;
+}
+
+.upload-area h3 {
+    margin-bottom: 8px;
+}
+
+.upload-area p {
+    color: #666;
+    font-size: 14px;
+}
+
+.upload-area span {
+    display: block;
+    color: #999;
+    font-size: 12px;
+    margin-top: 12px;
+}
+
+.upload-area input {
+    display: none;
+}
+
+.file-name {
+    margin-top: 12px;
+    font-size: 13px;
+    color: #4263eb;
+    overflow-wrap: anywhere;
+}
+
+.preferences {
+    margin-top: 30px;
+}
+
+.preferences h2 {
+    margin-bottom: 20px;
+    font-size: 19px;
+}
+
+.preferences label {
+    display: block;
+    font-size: 13px;
+    font-weight: bold;
+    margin: 16px 0 8px;
+}
+
+.preferences select,
+.preferences input {
+    width: 100%;
+    padding: 13px;
+    border: 1px solid #ddd;
+    border-radius: 8px;
+    background: white;
+    font-size: 14px;
+}
+
+.submit-btn {
+    width: 100%;
+    padding: 16px;
+    margin-top: 28px;
+    background: #4263eb;
+    color: white;
+    border: none;
+    border-radius: 9px;
+    font-size: 15px;
+    font-weight: bold;
+    cursor: pointer;
+}
+
+.submit-btn:hover {
+    background: #3451c7;
+}
+
+footer {
+    text-align: center;
+    margin-top: 35px;
+    color: #aaa;
+    font-size: 12px;
+}
+
+@media (max-width: 600px) {
+    .container {
+        margin: 35px auto;
+    }
+
+    .hero h1 {
+        font-size: 32px;
+    }
+
+    .upload-card {
+        padding: 22px;
+    }
+
+    .navbar {
+        padding: 18px 5%;
+    }
+}
+
+
+.stats {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 15px;
+    margin-bottom: 25px;
+}
+
+.stat-card {
+    background: white;
+    padding: 22px;
+    border-radius: 12px;
+    box-shadow: 0 4px 15px rgba(0,0,0,0.04);
+}
+
+.stat-card h2 {
+    font-size: 30px;
+    color: #4263eb;
+}
+
+.stat-card p {
+    color: #777;
+    margin-top: 5px;
+    font-size: 13px;
+}
+
+.table-container {
+    overflow-x: auto;
+    margin-top: 20px;
+}
+
+table {
+    width: 100%;
+    border-collapse: collapse;
+    text-align: left;
+    font-size: 13px;
+}
+
+th, td {
+    padding: 15px 12px;
+    border-bottom: 1px solid #eee;
+    white-space: nowrap;
+}
+
+th {
+    color: #777;
+    background: #f8f9fc;
+}
+
+.order-status {
+    background: #fff3cd;
+    color: #856404;
+    padding: 6px 10px;
+    border-radius: 20px;
+    font-size: 11px;
+}
+
+@media (max-width: 600px) {
+    .stats {
+        grid-template-columns: repeat(2, 1fr);
+    }
+}
+
+.pin-display {
+    font-size: 38px;
+    font-weight: 800;
+    letter-spacing: 12px;
+    color: #4263eb;
+    background: #f0f3ff;
+    padding: 20px;
+    border-radius: 12px;
+    text-align: center;
+    margin: 15px 0;
+}
+
+.kiosk-body {
+    min-height: 100vh;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    padding: 20px;
+}
+
+.kiosk-container {
+    background: white;
+    width: 100%;
+    max-width: 480px;
+    padding: 35px;
+    border-radius: 20px;
+    box-shadow: 0 8px 35px rgba(0,0,0,0.06);
+    text-align: center;
+}
+
+.kiosk-logo {
+    font-size: 23px;
+    font-weight: 800;
+    margin-bottom: 25px;
+}
+
+.kiosk-logo span {
+    color: #4263eb;
+}
+
+.kiosk-icon {
+    font-size: 45px;
+    margin-bottom: 15px;
+}
+
+.kiosk-container h1 {
+    margin-bottom: 10px;
+}
+
+.kiosk-subtitle {
+    color: #777;
+    margin-bottom: 25px;
+}
+
+.kiosk-container label {
+    display: block;
+    text-align: left;
+    font-weight: bold;
+    font-size: 14px;
+    margin: 18px 0 8px;
+}
+
+.kiosk-container input {
+    width: 100%;
+    padding: 15px;
+    border: 1px solid #ddd;
+    border-radius: 9px;
+    font-size: 16px;
+}
+
+#pin {
+    text-align: center;
+    letter-spacing: 12px;
+    font-size: 25px;
+    margin-bottom: 18px;
+}
+
+.numeric-keypad {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+    margin: 20px 0;
+}
+
+.numeric-keypad button {
+    padding: 17px;
+    border: none;
+    border-radius: 9px;
+    background: #f0f2f8;
+    font-size: 22px;
+    font-weight: bold;
+    cursor: pointer;
+}
+
+.numeric-keypad button:active {
+    background: #dce3ff;
+}
+
+.kiosk-error {
+    background: #fff0f0;
+    color: #c62828;
+    padding: 13px;
+    border-radius: 8px;
+    margin: 15px 0;
+}
+
+.kiosk-footer {
+    margin-top: 25px;
+    color: #999;
+    font-size: 12px;
+}

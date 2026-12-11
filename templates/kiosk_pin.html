@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="theme-color" content="#f4f6fa">
+  <title>Enter PIN | Printing Kiosk</title>
+  <style>
+    :root {
+      font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+      color: #172033;
+      background: #f4f6fa;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body { width: 100%; min-height: 100%; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      min-height: 100dvh;
+      display: grid;
+      place-items: center;
+      padding: 12px;
+      overflow-y: auto;
+    }
+
+    .card {
+      width: 100%;
+      max-width: 440px;
+      padding: 26px 26px 24px;
+      background: #fff;
+      border: 1px solid #e5eaf1;
+      border-radius: 20px;
+      box-shadow: 0 14px 38px rgba(15, 23, 42, .09);
+    }
+
+    h1 {
+      margin: 0 0 18px;
+      text-align: center;
+      font-size: 29px;
+      line-height: 1.2;
+      font-weight: 800;
+      letter-spacing: -.035em;
+    }
+
+    .order-number {
+      margin: 0 0 20px;
+      padding: 13px 14px;
+      border-radius: 11px;
+      background: #f3f6fc;
+      color: #334155;
+      text-align: center;
+      font-size: 16px;
+      font-weight: 650;
+      overflow-wrap: anywhere;
+    }
+
+    .order-number strong {
+      color: #172033;
+      font-weight: 800;
+      letter-spacing: .02em;
+    }
+
+    .pin-label {
+      display: block;
+      margin: 0 0 10px;
+      color: #475569;
+      text-align: center;
+      font-size: 15px;
+      font-weight: 800;
+    }
+
+    .pin-display {
+      display: block;
+      width: 100%;
+      height: 62px;
+      padding: 0 0 0 .48em;
+      border: 1.5px solid #cbd5e1;
+      border-radius: 12px;
+      outline: none;
+      background: #fbfdff;
+      color: #172033;
+      text-align: center;
+      font: 850 31px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+      letter-spacing: .48em;
+    }
+
+    .pin-display:focus {
+      border-color: #315ee8;
+      box-shadow: 0 0 0 3px rgba(49, 94, 232, .12);
+    }
+
+    .keypad {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 11px;
+      margin: 16px 0 17px;
+    }
+
+    .key {
+      min-width: 0;
+      min-height: 62px;
+      border: 1px solid #e1e7f0;
+      border-radius: 11px;
+      background: #f8fafc;
+      color: #172033;
+      font-family: inherit;
+      font-size: 25px;
+      font-weight: 800;
+      cursor: pointer;
+      box-shadow: 0 2px 0 #e7ebf2;
+      transition: transform .08s, background .15s, border-color .15s;
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    .key:active {
+      transform: translateY(2px);
+      background: #eaf0ff;
+      border-color: #9bb3ff;
+      box-shadow: none;
+    }
+
+    .key.utility {
+      color: #475569;
+      font-size: 15px;
+      font-weight: 800;
+    }
+
+    .verify {
+      width: 100%;
+      min-height: 58px;
+      padding: 13px 16px;
+      border: 0;
+      border-radius: 12px;
+      background: linear-gradient(135deg, #315ee8, #2448c7);
+      color: #fff;
+      font-size: 18px;
+      font-weight: 800;
+      letter-spacing: .01em;
+      cursor: pointer;
+      box-shadow: 0 6px 15px rgba(49, 94, 232, .22);
+      transition: transform .12s, box-shadow .12s, filter .12s;
+    }
+
+    .verify:active { transform: translateY(1px); }
+    .verify:hover { filter: brightness(1.04); }
+    .verify:disabled { opacity: .6; cursor: wait; box-shadow: none; }
+
+    .notice {
+      margin: 0 0 12px;
+      padding: 10px 12px;
+      border: 1px solid #fed7aa;
+      border-radius: 10px;
+      background: #fff3e8;
+      color: #9a3412;
+      font-size: 13px;
+      line-height: 1.4;
+      text-align: center;
+    }
+
+    @media (max-height: 650px) {
+      .card { padding: 18px 20px; }
+      h1 { margin-bottom: 12px; font-size: 25px; }
+      .order-number { margin-bottom: 12px; padding: 9px 12px; }
+      .pin-display { height: 54px; }
+      .keypad { gap: 8px; margin: 11px 0 12px; }
+      .key { min-height: 52px; }
+      .verify { min-height: 50px; padding: 11px 14px; }
+    }
+
+    @media (max-width: 340px) {
+      .card { padding: 18px 14px; }
+      .key { min-height: 52px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <h1>Enter your PIN</h1>
+
+    <p class="order-number">Order number: <strong>{{ order['order_id'] }}</strong></p>
+
+    {% if message %}
+      <div class="notice" role="alert">{{ message }}</div>
+    {% endif %}
+
+    <form id="pin-form" action="/verify-pin" method="POST" autocomplete="off">
+      <input type="hidden" name="order_id" value="{{ order['order_id'] }}">
+
+      <label class="pin-label" for="pin">Enter your 4-digit PIN</label>
+      <input
+        id="pin"
+        class="pin-display"
+        type="text"
+        name="pin"
+        value=""
+        maxlength="4"
+        minlength="4"
+        pattern="[0-9]{4}"
+        inputmode="none"
+        autocomplete="off"
+        autocapitalize="off"
+        spellcheck="false"
+        readonly
+        aria-label="Four digit PIN"
+        required
+      >
+
+      <div class="keypad" aria-label="On-screen numeric keypad">
+        <button class="key" type="button" data-digit="1">1</button>
+        <button class="key" type="button" data-digit="2">2</button>
+        <button class="key" type="button" data-digit="3">3</button>
+        <button class="key" type="button" data-digit="4">4</button>
+        <button class="key" type="button" data-digit="5">5</button>
+        <button class="key" type="button" data-digit="6">6</button>
+        <button class="key" type="button" data-digit="7">7</button>
+        <button class="key" type="button" data-digit="8">8</button>
+        <button class="key" type="button" data-digit="9">9</button>
+        <button class="key utility" type="button" id="clear-pin">Clear</button>
+        <button class="key" type="button" data-digit="0">0</button>
+        <button class="key utility" type="button" id="backspace-pin" aria-label="Delete last digit">⌫</button>
+      </div>
+
+      <button class="verify" id="verify-button" type="submit">Verify PIN</button>
+    </form>
+  </main>
+
+  <script>
+    (() => {
+      const input = document.getElementById('pin');
+      const form = document.getElementById('pin-form');
+      const verify = document.getElementById('verify-button');
+
+      const setPin = value => {
+        input.value = value.slice(0, 4).replace(/[^0-9]/g, '');
+      };
+
+      document.querySelectorAll('[data-digit]').forEach(button => {
+        button.addEventListener('click', () => {
+          if (input.value.length < 4) {
+            setPin(input.value + button.dataset.digit);
+          }
+        });
+      });
+
+      document.getElementById('clear-pin').addEventListener('click', () => setPin(''));
+      document.getElementById('backspace-pin').addEventListener('click', () => {
+        setPin(input.value.slice(0, -1));
+      });
+
+      form.addEventListener('submit', event => {
+        if (!/^[0-9]{4}$/.test(input.value)) {
+          event.preventDefault();
+          alert('Please enter all four PIN digits using the keypad.');
+          return;
+        }
+
+        verify.disabled = true;
+        verify.textContent = 'Verifying…';
+      });
+    })();
+  </script>
+</body>
+</html>

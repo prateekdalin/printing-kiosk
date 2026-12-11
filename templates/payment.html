@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Complete Payment | Printing Kiosk</title>
+    <style>
+        * { box-sizing: border-box; }
+        body { margin: 0; min-height: 100vh; display: grid; place-items: center;
+               padding: 20px; background: #f4f6fb; color: #172033;
+               font-family: Arial, sans-serif; }
+        .card { width: 100%; max-width: 480px; background: #fff; padding: 30px;
+                border-radius: 18px; box-shadow: 0 12px 36px rgba(20,30,60,.10); }
+        h1 { margin-top: 0; font-size: 25px; }
+        .muted { color: #667085; line-height: 1.5; }
+        .amount { margin: 22px 0; padding: 18px; border-radius: 12px;
+                  background: #f1f5ff; font-size: 30px; font-weight: 700; }
+        .details { line-height: 1.9; font-size: 14px; }
+        button { width: 100%; border: 0; border-radius: 10px; padding: 15px;
+                 margin-top: 20px; background: #2563eb; color: white;
+                 font-size: 16px; font-weight: 700; cursor: pointer; }
+        button:disabled { opacity: .6; cursor: wait; }
+        .notice { margin-top: 16px; font-size: 12px; color: #667085; line-height: 1.5; }
+    </style>
+</head>
+<body>
+    <main class="card">
+        <h1>Complete your print payment</h1>
+        <p class="muted">Your PDF has been uploaded. Complete payment to receive your kiosk PIN.</p>
+        <div class="amount">₹{{ amount_rupees }}</div>
+        <div class="details">
+            <div><strong>Order:</strong> {{ order_id }}</div>
+            <div><strong>File:</strong> {{ filename }}</div>
+            <div><strong>Pages:</strong> {{ pages }}</div>
+            <div><strong>Copies:</strong> {{ copies }}</div>
+            <div><strong>Rate:</strong> ₹2 per page per copy</div>
+        </div>
+        <button id="pay-button" type="button">Pay ₹{{ amount_rupees }}</button>
+        <p class="notice">{% if key_id.startswith("rzp_test_") %}Test Mode: no real money will be charged.{% else %}Live Mode: real payments may be charged.{% endif %} Your print PIN is issued only after the server verifies the payment signature.</p>
+    </main>
+
+    <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+    <script>
+        const payButton = document.getElementById("pay-button");
+        const options = {
+            key: {{ key_id | tojson }},
+            amount: {{ amount | tojson }},
+            currency: "INR",
+            name: "Printing Kiosk",
+            description: "PDF printing order {{ order_id }}",
+            order_id: {{ razorpay_order_id | tojson }},
+            prefill: {},
+            notes: { print_order_id: {{ order_id | tojson }} },
+            theme: { color: "#2563eb" },
+            handler: function (response) {
+                payButton.disabled = true;
+                payButton.textContent = "Verifying payment...";
+                const form = document.createElement("form");
+                form.method = "POST";
+                form.action = {{ url_for('verify_payment') | tojson }};
+                const values = {
+                    order_id: {{ order_id | tojson }},
+                    razorpay_order_id: response.razorpay_order_id,
+                    razorpay_payment_id: response.razorpay_payment_id,
+                    razorpay_signature: response.razorpay_signature
+                };
+                Object.entries(values).forEach(([name, value]) => {
+                    const input = document.createElement("input");
+                    input.type = "hidden";
+                    input.name = name;
+                    input.value = value;
+                    form.appendChild(input);
+                });
+                document.body.appendChild(form);
+                form.submit();
+            },
+            modal: {
+                ondismiss: function () {
+                    payButton.disabled = false;
+                    payButton.textContent = "Pay ₹{{ amount_rupees }}";
+                }
+            }
+        };
+        const checkout = new Razorpay(options);
+        payButton.addEventListener("click", function () {
+            checkout.open();
+        });
+    </script>
+</body>
+</html>

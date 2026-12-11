@@ -1,0 +1,114 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Print Kiosk</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+
+<body>
+
+    <nav class="navbar">
+        <div class="logo">PRINT<span>KIOSK.</span></div>
+        <div class="status">
+            <span class="status-dot"></span>
+            Machine Online
+        </div>
+    </nav>
+
+    <main class="container">
+
+        <section class="hero">
+            <p class="eyebrow">SELF-SERVICE PRINTING</p>
+            <h1>Printing made <span>simple.</span></h1>
+            <p class="subtitle">
+                Upload your documents, choose your preferences
+                and get your prints without waiting in queues.
+            </p>
+        </section>
+
+        <section class="upload-card">
+
+            <div class="section-heading">
+                <h2>Upload your document</h2>
+                <p>Start by selecting a PDF file.</p>
+            </div>
+
+            <form action="/upload" method="POST" enctype="multipart/form-data">
+
+                <label for="file" class="upload-area">
+                    <div class="upload-icon">↑</div>
+                    <h3>Choose your PDF</h3>
+                    <p>Click here to browse your files</p>
+                    <span>PDF only · Maximum 20 MB</span>
+                    <input
+                        type="file"
+                        id="file"
+                        name="file"
+                        accept=".pdf,application/pdf"
+                        required
+                    >
+                </label>
+
+                <div class="file-name" id="fileName">
+                    No file selected
+                </div>
+
+                <div class="preferences">
+
+                    <h2>Printing preferences</h2>
+
+                    <label for="print_type">Print type</label>
+                    <select id="print_type" name="print_type">
+                        <option value="bw">Black & White</option>
+                    </select>
+
+                    <label for="sides">Page layout</label>
+                    <select id="sides" name="sides">
+                        <option value="single">Single-sided</option>
+                        <option value="double">Double-sided</option>
+                    </select>
+
+                    <label for="copies">Number of copies</label>
+                    <input
+                        type="number"
+                        id="copies"
+                        name="copies"
+                        min="1"
+                        max="20"
+                        value="1"
+                    >
+
+                </div>
+
+                <button type="submit" class="submit-btn">
+                    Upload & Continue →
+                </button>
+
+            </form>
+
+        </section>
+
+        <footer>
+            <p>PRINT KIOSK · Simple. Fast. Convenient.</p>
+        </footer>
+
+    </main>
+
+    <script>
+        const fileInput = document.getElementById("file");
+        const fileName = document.getElementById("fileName");
+
+        fileInput.addEventListener("change", function () {
+            if (this.files.length > 0) {
+                fileName.textContent = this.files[0].name;
+            } else {
+                fileName.textContent = "No file selected";
+            }
+        });
+    </script>
+
+</body>
+</html>

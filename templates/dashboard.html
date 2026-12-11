@@ -1,0 +1,117 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="refresh" content="10">
+    <title>Print Kiosk Dashboard</title>
+
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+
+<body>
+
+    <nav class="navbar">
+        <div class="logo">PRINT<span>KIOSK.</span> ADMIN</div>
+        <div class="status">
+            <span class="status-dot"></span>
+            System Online
+        </div>
+    </nav>
+
+    <main class="container">
+
+        <section class="hero">
+            <h1>Operator Dashboard</h1>
+            <p class="subtitle">
+                Monitor and manage incoming print orders.
+            </p>
+        </section>
+
+        <div class="stats">
+
+            <div class="stat-card">
+                <h2>{{ total_orders }}</h2>
+                <p>Total Orders</p>
+            </div>
+
+            <div class="stat-card">
+                <h2>{{ uploaded }}</h2>
+                <p>Uploaded</p>
+            </div>
+
+            <div class="stat-card">
+                <h2>{{ printing }}</h2>
+                <p>Printing</p>
+            </div>
+
+            <div class="stat-card">
+                <h2>{{ completed }}</h2>
+                <p>Completed</p>
+            </div>
+
+        </div>
+
+        <section class="upload-card">
+
+            <h2>Recent Orders</h2>
+
+            {% if orders %}
+
+            <div class="table-container">
+
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Order ID</th>
+                            <th>File</th>
+                            <th>Pages</th>
+                            <th>Copies</th>
+                            <th>Print Type</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+
+                    <tbody>
+
+                        {% for order in orders %}
+
+                        <tr>
+                            <td>{{ order["order_id"] }}</td>
+
+                            <td>{{ order["filename"] }}</td>
+
+                            <td>{{ order["pages"] }}</td>
+
+                            <td>{{ order["copies"] }}</td>
+
+                            <td>{{ order["print_type"] }}</td>
+
+                            <td>
+                                <span class="order-status">
+                                    {{ order["status"] }}
+                                </span>
+                            </td>
+                        </tr>
+
+                        {% endfor %}
+
+                    </tbody>
+                </table>
+
+            </div>
+
+            {% else %}
+
+            <p>No orders received yet.</p>
+
+            {% endif %}
+
+        </section>
+
+    </main>
+
+</body>
+</html>
