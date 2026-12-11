@@ -35,10 +35,27 @@ with patch('app.refresh_cups_statuses'):
     assert c.post('/select-order', data={'order_id':'missing'}).status_code == 404
     assert c.post('/verify-pin', data={'pin':'bad'}).status_code == 400
     assert c.get('/api/admin').status_code == 401
+    assert c.get('/admin/logs').status_code == 302
+    assert c.get('/admin/logs/download').status_code == 302
     assert c.post('/upload', data={}).status_code == 400
     assert c.post('/admin', data={'password':'wrong'}).status_code == 401
     assert c.post('/admin', data={'password':'test-password'}).status_code == 302
     assert c.get('/api/admin').status_code == 200
+    with get_db() as db:
+        db.execute("INSERT INTO orders (order_id,filename,status,payment_status) VALUES ('TEST-1','dummy.pdf','PAYMENT_PENDING','PENDING')")
+        db.execute("UPDATE orders SET status='UPLOADED', payment_status='PAID' WHERE order_id='TEST-1'")
+        db.execute("UPDATE orders SET status='PRINTING', cups_job_id='1' WHERE order_id='TEST-1'")
+        db.execute("UPDATE orders SET status='COMPLETED' WHERE order_id='TEST-1'")
+    assert c.post('/admin/clear').status_code == 302
+    init_db()
+    with get_db() as db:
+        assert db.execute('SELECT COUNT(*) FROM orders').fetchone()[0] == 0
+        assert db.execute('SELECT COUNT(*) FROM order_history').fetchone()[0] == 5
+    assert b'dummy.pdf' in c.get('/admin/logs').data
+    assert b'ORDER_REMOVED' in c.get('/admin/logs/download').data
+    with patch('app.LAN_UPLOAD_URL', 'http://192.168.29.33:8080'):
+        assert c.get('/api/upload-link').json['url'] == 'http://192.168.29.33:8080/'
+        assert c.get('/api/upload-qr.png').data.startswith(bytes.fromhex('89504e47'))
 '''
             subprocess.run([sys.executable, '-c', script], cwd=target, env=env, check=True)
 

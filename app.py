@@ -1,3 +1,5 @@
+import csv
+import io
 import hashlib
 import hmac
 import logging
@@ -10,12 +12,13 @@ import uuid
 from datetime import datetime, timedelta
 from functools import wraps
 
-import fitz
+import pymupdf as fitz
+import qrcode
 import razorpay
 from dotenv import load_dotenv
 from flask import (
     Flask, abort, jsonify, redirect, render_template, request,
-    session, url_for,
+    session, url_for, Response, send_file,
 )
 from flask.sessions import SecureCookieSessionInterface
 from werkzeug.middleware.proxy_fix import ProxyFix
@@ -76,7 +79,10 @@ os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 os.makedirs(os.path.dirname(DATABASE), exist_ok=True)
 os.makedirs(LOG_FOLDER, exist_ok=True)
 
-PRINTER_NAME = os.getenv("PRINTER_NAME", "HP-LaserJet-Pro-MFP-M126nw")
+PRINTER_NAME = os.getenv("PRINTER_NAME") or "YOUR_PRINTER_NAME"
+LAN_UPLOAD_URL = os.getenv("LAN_UPLOAD_URL", "").strip().rstrip("/")
+if LAN_UPLOAD_URL and not re.fullmatch(r"http://(?:[0-9]{1,3}\.){3}[0-9]{1,3}(?::[0-9]{1,5})?", LAN_UPLOAD_URL):
+    raise RuntimeError("LAN_UPLOAD_URL must be an HTTP IPv4 address with optional port")
 PRICE_PER_PAGE_PAISE = 200  # INR 2 per PDF page per copy
 MAX_PDF_PAGES = 500
 UNPAID_RETENTION_HOURS = 24
@@ -151,6 +157,34 @@ def init_db():
                 event_time TEXT NOT NULL
             )
         """)
+        # Keep audit events in the same transactional SQLite file, independent
+        # of live orders. Deliberately no foreign key/cascade to orders.
+        conn.execute("""CREATE TABLE IF NOT EXISTS order_history (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            event_at TEXT NOT NULL, order_id TEXT NOT NULL, filename TEXT,
+            event TEXT NOT NULL, status TEXT, payment_status TEXT,
+            cups_job_id TEXT, print_error TEXT
+        )""")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_history_order ON order_history(order_id)")
+        conn.execute("""INSERT INTO order_history
+            (event_at, order_id, filename, event, status, payment_status, cups_job_id, print_error)
+            SELECT datetime('now'), order_id, filename, 'EXISTING_ORDER', status,
+                   payment_status, cups_job_id, print_error FROM orders o
+            WHERE NOT EXISTS (SELECT 1 FROM order_history h WHERE h.order_id = o.order_id)
+        """)
+        for name, action, row, event, condition in (
+            ('history_insert', 'INSERT', 'NEW', 'ORDER_CREATED', ''),
+            ('history_update', 'UPDATE', 'NEW', 'ORDER_UPDATED',
+             'WHEN OLD.status IS NOT NEW.status OR OLD.payment_status IS NOT NEW.payment_status '
+             'OR OLD.cups_job_id IS NOT NEW.cups_job_id OR OLD.print_error IS NOT NEW.print_error'),
+            ('history_delete', 'DELETE', 'OLD', 'ORDER_REMOVED', ''),
+        ):
+            conn.execute(f"""CREATE TRIGGER IF NOT EXISTS {name} AFTER {action} ON orders {condition}
+                BEGIN INSERT INTO order_history
+                (event_at, order_id, filename, event, status, payment_status, cups_job_id, print_error)
+                VALUES (datetime('now'), {row}.order_id, {row}.filename, '{event}',
+                        {row}.status, {row}.payment_status, {row}.cups_job_id, {row}.print_error); END
+            """)
         conn.execute("CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_security_events_key_time ON security_events(event_key, event_time)")
         conn.commit()
@@ -587,6 +621,35 @@ def get_kiosk_data():
     }
 
 
+def configured_upload_url():
+    if LAN_UPLOAD_URL:
+        return LAN_UPLOAD_URL + "/"
+    try:
+        with open(os.path.join(BASE_DIR, "static", "kiosk-url.txt"), encoding="utf-8") as f:
+            url = f.read(256).strip().rstrip("/")
+        if re.fullmatch(r"https://[a-z0-9-]+\.trycloudflare\.com", url, re.I):
+            return url + "/"
+    except OSError:
+        pass
+    return None
+
+
+@app.route("/api/upload-link")
+def upload_link():
+    return jsonify({"url": configured_upload_url()})
+
+
+@app.route("/api/upload-qr.png")
+def upload_qr():
+    url = configured_upload_url()
+    if not url:
+        abort(404)
+    data = io.BytesIO()
+    qrcode.make(url).save(data, format="PNG")
+    data.seek(0)
+    return send_file(data, mimetype="image/png")
+
+
 @app.route("/kiosk")
 def kiosk():
     data = get_kiosk_data()
@@ -783,7 +846,7 @@ def admin():
         """).fetchone()
     finally:
         conn.close()
-    return render_template("admin.html", orders=orders, stats=stats)
+    return render_template("admin.html", orders=orders, stats=stats, printer_name=PRINTER_NAME)
 
 
 @app.route("/api/admin")
@@ -811,6 +874,36 @@ def admin_api():
     response = jsonify({"orders": [dict(row) for row in orders], "stats": dict(stats)})
     response.headers["Cache-Control"] = "no-store"
     return response
+
+
+@app.route("/admin/logs")
+@admin_required
+def admin_logs():
+    conn = get_db()
+    try:
+        page = max(1, min(request.args.get("page", 1, type=int), 1000000))
+        rows = conn.execute("SELECT * FROM order_history ORDER BY id DESC LIMIT 101 OFFSET ?", ((page - 1) * 100,)).fetchall()
+    finally:
+        conn.close()
+    return render_template("admin_logs.html", events=rows[:100], page=page, has_next=len(rows)>100)
+
+
+@app.route("/admin/logs/download")
+@admin_required
+def download_order_logs():
+    conn = get_db()
+    try:
+        rows = conn.execute("SELECT event_at, order_id, filename, event, status, payment_status, cups_job_id, print_error FROM order_history ORDER BY id").fetchall()
+    finally:
+        conn.close()
+    output = io.StringIO(newline="")
+    writer = csv.writer(output)
+    writer.writerow(["Timestamp (UTC)", "Order number", "PDF name", "Event", "Order status", "Payment status", "CUPS job", "Print error"])
+    def safe_cell(value):
+        value = "" if value is None else str(value)
+        return "'" + value if value.lstrip().startswith(("=", "+", "-", "@")) or value.startswith(("\t", "\r", "\n")) else value
+    writer.writerows([safe_cell(value) for value in row] for row in rows)
+    return Response(output.getvalue(), mimetype="text/csv", headers={"Content-Disposition": "attachment; filename=order-history.csv"})
 
 
 @app.route("/admin/delete/<order_id>", methods=["POST"])

@@ -569,17 +569,13 @@
             const image = document.getElementById('upload-qr-image');
             const link = document.getElementById('upload-public-link');
             try {
-                const response = await fetch('/static/kiosk-url.txt?t=' + Date.now(), {
-                    cache: 'no-store'
-                });
-                if (!response.ok) throw new Error('Public URL not available');
-                const publicUrl = (await response.text()).trim();
-                if (!/^https:\/\/[a-z0-9-]+\.trycloudflare\.com\/?$/i.test(publicUrl)) {
-                    throw new Error('Invalid Quick Tunnel URL');
-                }
-                link.href = publicUrl + '/';
+                const response = await fetch('/api/upload-link', {cache: 'no-store'});
+                if (!response.ok) throw new Error('Upload URL not available');
+                const {url: publicUrl} = await response.json();
+                if (!publicUrl) throw new Error('Upload URL not configured');
+                link.href = publicUrl;
                 link.textContent = publicUrl;
-                image.src = '/static/kiosk-qr.png?t=' + Date.now();
+                image.src = '/api/upload-qr.png?t=' + Date.now();
                 panel.style.display = 'grid';
                 document.getElementById('qr-unavailable').style.display = 'none';
             } catch (error) {
