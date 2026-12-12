@@ -4,5 +4,5 @@ credentials-file: /home/YOUR_LINUX_USER/.cloudflared/REPLACE_WITH_TUNNEL_UUID.js
 
 ingress:
   - hostname: print.YOUR-DOMAIN.com
-    service: http://127.0.0.1:5000
+    service: http://127.0.0.1:8081
   - service: http_status:404

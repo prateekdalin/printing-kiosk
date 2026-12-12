@@ -129,6 +129,8 @@ def init_db():
                 created_at TEXT
             )
         """)
+        conn.execute("CREATE TABLE IF NOT EXISTS kiosk_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+        conn.execute("INSERT OR IGNORE INTO kiosk_settings VALUES ('enabled', '1')")
         existing = {
             row[1] for row in conn.execute("PRAGMA table_info(orders)").fetchall()
         }
@@ -414,13 +416,73 @@ def periodic_housekeeping():
 # ---------------------------------------------------------------------------
 # Customer upload and Razorpay payment
 # ---------------------------------------------------------------------------
+def kiosk_enabled(conn=None):
+    if conn is not None:
+        row = conn.execute("SELECT value FROM kiosk_settings WHERE key='enabled'").fetchone()
+        return bool(row and row[0] == '1')
+    db = get_db()
+    try:
+        return kiosk_enabled(db)
+    finally:
+        db.close()
+
+
+def printer_status():
+    """Report CUPS queue state, not unverified physical connectivity."""
+    try:
+        env = dict(os.environ, LC_ALL='C')
+        p = subprocess.run(['lpstat', '-p', PRINTER_NAME, '-l'], capture_output=True, text=True, timeout=3, env=env)
+        a = subprocess.run(['lpstat', '-a', PRINTER_NAME], capture_output=True, text=True, timeout=3, env=env)
+        detail = (p.stdout or p.stderr or 'No response from CUPS').strip()[:600]
+        if p.returncode or a.returncode:
+            state = 'UNAVAILABLE'
+        elif 'disabled' in detail.lower() or 'not accepting' in a.stdout.lower():
+            state = 'STOPPED / NOT ACCEPTING'
+        elif 'now printing' in detail.lower():
+            state = 'PRINTING'
+        elif 'is idle' in detail.lower():
+            state = 'IDLE'
+        else:
+            state = 'CHECK PRINTER'
+        return {'state': state, 'detail': detail + '\n' + a.stdout.strip()[:300]}
+    except (OSError, subprocess.TimeoutExpired):
+        return {'state': 'UNAVAILABLE', 'detail': 'Unable to query CUPS.'}
+
+
+def paused_response():
+    return render_template('maintenance.html'), 503
+
+
+@app.route('/admin/system', methods=['POST'])
+@admin_required
+def admin_system():
+    token = session.get('maintenance_csrf', '')
+    if not token or not hmac.compare_digest(token, request.form.get('csrf', '')):
+        abort(403)
+    value = request.form.get('enabled')
+    if value not in ('0', '1'):
+        abort(400)
+    db = get_db()
+    try:
+        with db:
+            db.execute("UPDATE kiosk_settings SET value=? WHERE key='enabled'", (value,))
+    finally:
+        db.close()
+    logger.info('Operator changed kiosk enabled=%s', value)
+    return redirect(url_for('admin'))
+
+
 @app.route("/")
 def home():
+    if not kiosk_enabled():
+        return paused_response()
     return render_template("index.html")
 
 
 @app.route("/upload", methods=["POST"])
 def upload():
+    if not kiosk_enabled():
+        return paused_response()
     ip_key = "upload:" + hashlib.sha256(client_ip().encode()).hexdigest()
     if not record_rate_event(ip_key, limit=10, window_seconds=3600):
         return "Too many uploads from this connection. Please try again later.", 429
@@ -470,6 +532,11 @@ def upload():
             file_obj.write(pdf_bytes)
         conn = get_db()
         try:
+            conn.execute("BEGIN IMMEDIATE")
+            if not kiosk_enabled(conn):
+                conn.rollback()
+                delete_pdf_file(stored_filename)
+                return paused_response()
             conn.execute("""
                 INSERT INTO orders (
                     order_id, filename, stored_filename, pages, print_type, sides,
@@ -652,12 +719,16 @@ def upload_qr():
 
 @app.route("/kiosk")
 def kiosk():
+    if not kiosk_enabled():
+        return paused_response()
     data = get_kiosk_data()
     return render_template("kiosk.html", orders=data["orders"], stats=data["stats"])
 
 
 @app.route("/api/kiosk")
 def kiosk_api():
+    if not kiosk_enabled():
+        return jsonify({"orders": [], "stats": {"waiting": 0, "printing": 0, "completed": 0}, "maintenance": True})
     response = jsonify(get_kiosk_data())
     response.headers["Cache-Control"] = "no-store"
     return response
@@ -665,6 +736,8 @@ def kiosk_api():
 
 @app.route("/select-order", methods=["POST"])
 def select_order():
+    if not kiosk_enabled():
+        return paused_response()
     order_id = request.form.get("order_id", "").strip()
     conn = get_db()
     try:
@@ -682,6 +755,8 @@ def select_order():
 
 @app.route("/verify-pin", methods=["POST"])
 def verify_pin():
+    if not kiosk_enabled():
+        return paused_response()
     order_id = request.form.get("order_id", "").strip()
     pin = request.form.get("pin", "").strip()
     if not order_id or len(pin) != 4 or not pin.isdigit():
@@ -694,6 +769,9 @@ def verify_pin():
     conn = get_db()
     try:
         conn.execute("BEGIN IMMEDIATE")
+        if not kiosk_enabled(conn):
+            conn.rollback()
+            return paused_response()
         order = conn.execute("SELECT * FROM orders WHERE order_id = ?", (order_id,)).fetchone()
         if not order or order["status"] != "UPLOADED" or order["payment_status"] != "PAID":
             conn.rollback()
@@ -846,7 +924,8 @@ def admin():
         """).fetchone()
     finally:
         conn.close()
-    return render_template("admin.html", orders=orders, stats=stats, printer_name=PRINTER_NAME)
+    session.setdefault("maintenance_csrf", secrets.token_urlsafe(32))
+    return render_template("admin.html", orders=orders, stats=stats, printer_name=PRINTER_NAME, enabled=kiosk_enabled(), printer=printer_status(), csrf=session["maintenance_csrf"])
 
 
 @app.route("/api/admin")
@@ -871,7 +950,7 @@ def admin_api():
         """).fetchone()
     finally:
         conn.close()
-    response = jsonify({"orders": [dict(row) for row in orders], "stats": dict(stats)})
+    response = jsonify({"orders": [dict(row) for row in orders], "stats": dict(stats), "enabled": kiosk_enabled(), "printer": printer_status()})
     response.headers["Cache-Control"] = "no-store"
     return response
 

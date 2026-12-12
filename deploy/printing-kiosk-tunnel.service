@@ -1,0 +1,18 @@
+[Unit]
+Description=Printing Kiosk Quick Tunnel
+After=network-online.target printing-kiosk.service nginx.service
+Wants=network-online.target
+Requires=printing-kiosk.service nginx.service
+
+[Service]
+Type=simple
+User=YOUR_LINUX_USER
+WorkingDirectory=/home/YOUR_LINUX_USER/printing-kiosk
+ExecStart=/home/YOUR_LINUX_USER/printing-kiosk/venv/bin/python -u run_quick_tunnel.py
+KillSignal=SIGINT
+Restart=always
+RestartSec=10
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

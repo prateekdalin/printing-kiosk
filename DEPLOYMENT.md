@@ -1,78 +1,45 @@
-# Printing Kiosk — Complete Setup Guide
+# Printing Kiosk — setup and operation
 
-For Raspberry Pi OS or Debian/Ubuntu Linux with systemd, Python 3.10+ and a CUPS-compatible printer. Run commands as your normal Linux user, not root unless `sudo` is shown. Use test credentials and dummy PDFs only. Windows/macOS and individual printer models have not been validated.
+Tested baseline: Raspberry Pi OS / Debian (64-bit), Python 3.13, CUPS and an HP USB printer. Other Debian-based Linux devices and CUPS-compatible printers should work with suitable drivers, but are not validated. Use dummy PDFs and Razorpay test keys. Commands assume `~/printing-kiosk`, a normal sudo-capable Linux user and a trusted LAN. Do not forward router ports.
 
-## 1. Prepare a clean installation
-
-On an existing installation, stop the old kiosk service and back up the old project (including its private database, uploads and `.env`) before replacing it. Do not remove unrelated services, printer queues or packages. Inspect first:
-
-```bash
-systemctl list-unit-files | grep -Ei 'printing-kiosk|cloudflared|cups'
-lpstat -t
-ls -ld ~/printing-kiosk
-```
-
-If replacing an existing `~/printing-kiosk` installation, stop its service (if present), stop its dedicated tunnel process, then rename the directory:
-
-```bash
-sudo systemctl stop printing-kiosk
-mv ~/printing-kiosk ~/printing-kiosk-backup-$(date +%Y%m%d-%H%M%S)
-```
-
-Skip these two commands on a fresh device. Do not stop a shared Cloudflare service. Keep backups private.
-
-## 2. Install system dependencies and source code
+## 1. Install and clone
 
 ```bash
 sudo apt update
-sudo apt install -y python3 python3-venv python3-pip cups cups-client cups-ipp-utils git unzip curl
-sudo systemctl enable --now cups
-python3 --version
-```
-
-Copy the release ZIP to the Linux user's home directory (e.g. from Windows PowerShell: `scp printing-kiosk.zip USER@PI_IP:~/`). Then:
-
-```bash
+sudo apt install -y git curl python3 python3-venv python3-pip cups cups-client cups-ipp-utils nginx
+sudo systemctl enable --now cups cups.socket
 cd ~
-unzip printing-kiosk.zip
-cd ~/printing-kiosk
+git clone YOUR_ACTUAL_GITHUB_CLONE_URL printing-kiosk
+cd printing-kiosk
 ```
 
-Alternatively, once published, clone the GitHub repository using its actual HTTPS clone URL instead of extracting the ZIP. The remaining commands assume `~/printing-kiosk`.
+Replace the clone URL. If updating an existing installation, use section 8 instead.
 
-## 3. Connect and configure the printer
+## 2. Configure and test your printer
 
-Switch on the printer. For USB, connect it directly to the host. For network printing, connect the printer and host to the same reachable network.
+Connect and power on the printer. Run:
 
 ```bash
 lsusb
 lpinfo -v
 lpstat -p -d
-```
-
-For driverless network printers, `ippfind` can help discover IPP endpoints. For a USB printer, use its detected device in CUPS. If not detected or no suitable driver exists, install the printer manufacturer's Linux driver or a compatible distribution driver for your CPU architecture. Do not assume every USB printer is supported.
-
-Allow your operator account to configure CUPS:
-
-```bash
 sudo usermod -aG lpadmin,lp "$USER"
 ```
 
-Log out and back in, then open `http://localhost:631/admin` in a browser on the Linux host. For a headless Pi, run `ssh -L 8631:127.0.0.1:631 USER@PI_IP` on your laptop and visit `http://localhost:8631/admin`. Keep that SSH session open.
-
-Choose **Add Printer**, authenticate with your Linux account, select the detected printer, and choose the driverless option (if supported) or correct model driver. Give the queue a simple name, e.g. `KioskPrinter`. Set paper size (A4 if appropriate), monochrome output and supported duplex defaults. Do not enable printer sharing unless needed. An existing working queue may be reused; to remove an obsolete queue only, use `sudo lpadmin -x OLD_QUEUE_NAME` after verifying its identity.
+Log out and back in. If there is no working queue, open `http://localhost:631/admin` on the Linux host. For a headless Pi, use `ssh -L 8631:127.0.0.1:631 USER@PI_IP` on your computer and open `http://localhost:8631/admin`. Choose Add Printer, select the correct device and driver, configure A4/monochrome and supported duplex. Install a compatible model driver if necessary (e.g. HPLIP for supported HP models). Not all printers are supported.
 
 ```bash
-lpstat -t
-lpoptions -p KioskPrinter -l
+lpstat -p -d
+read -r -p 'Enter exact CUPS queue name: ' PRINTER_NAME
+lpoptions -p "$PRINTER_NAME" -l
 printf 'Printing Kiosk - CUPS test\n' > /tmp/kiosk-test.txt
-lp -d KioskPrinter /tmp/kiosk-test.txt
-lpstat -o KioskPrinter
+lp -d "$PRINTER_NAME" /tmp/kiosk-test.txt
+lpstat -o "$PRINTER_NAME"
 ```
 
-Replace `KioskPrinter` with your actual queue name in every command. Confirm a physical page prints before proceeding. If plain text is unsupported, print a dummy PDF with `lp -d KioskPrinter /path/to/test.pdf` or use the CUPS web interface's test page. Check `sudo journalctl -u cups -n 50 --no-pager` if printing fails. Validate duplex separately if supported.
+Confirm a page physically prints. If plain text is unsupported, use a dummy PDF or the CUPS test page. Save the exact queue name for `.env`.
 
-## 4. Install Python dependencies
+## 3. Install Python and configure the application
 
 ```bash
 cd ~/printing-kiosk
@@ -82,169 +49,163 @@ python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
 mkdir -p database uploads logs
 chmod 700 database uploads logs
-```
-
-If a dependency fails on ARM or 32-bit Linux, check Python version, architecture and availability of compatible wheels. Do not bypass failed dependencies. A 64-bit OS is preferable where supported.
-
-## 5. Configure the environment
-
-```bash
-cp .env.example .env
+cp -n .env.example .env
 chmod 600 .env
 python -c 'import secrets; print(secrets.token_hex(32))'
-lpstat -p -d
 nano .env
 ```
 
-Fill all five fields (replace every example value):
-
-```dotenv
-FLASK_SECRET_KEY=YOUR_GENERATED_SECRET
-ADMIN_PASSWORD=YOUR_STRONG_PASSWORD
-RAZORPAY_KEY_ID=rzp_test_YOUR_KEY_ID
-RAZORPAY_KEY_SECRET=YOUR_TEST_KEY_SECRET
-PRINTER_NAME=YOUR_PRINTER_NAME
-```
-
-Generate Razorpay test API keys from the Razorpay dashboard in Test Mode. Use the exact CUPS queue name, not necessarily the printer's advertised model. The current backend has a legacy HP fallback if the variable is absent, so always set `PRINTER_NAME`. Never commit `.env`, runtime files or keys. Save nano with Ctrl+O, Enter, Ctrl+X.
-
-## 6. Test and start manually
+Fill `FLASK_SECRET_KEY` with the generated value, set a strong unique `ADMIN_PASSWORD`, set `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` from Razorpay Test Mode, and enter the exact `PRINTER_NAME`. Leave `LAN_UPLOAD_URL=` empty for public QR generation. Never publish `.env`, databases, uploads or logs. Requirements include `setuptools<82` for the Razorpay dependency.
 
 ```bash
 python -m unittest discover -s tests -v
-gunicorn --workers 1 --threads 4 --timeout 120 --bind 127.0.0.1:5000 wsgi:app
 ```
 
-Leave Gunicorn running. In a second terminal on the host:
+Proceed only if tests pass.
+
+## 4. Install backend automation
+
+Stop any manually running Gunicorn first (Ctrl+C in its terminal). From the project directory:
 
 ```bash
-curl http://127.0.0.1:5000/health
-```
-
-Expected: `{"status":"ok"}`. Open these URLs in the host browser:
-
-- `http://127.0.0.1:5000/` — upload
-- `http://127.0.0.1:5000/kiosk` — kiosk display
-- `http://127.0.0.1:5000/admin` — operator login
-
-For headless access, run `ssh -L 5000:127.0.0.1:5000 USER@PI_IP` from your laptop, then use the same URLs there. Keep the connection open. Do not bind Gunicorn to the public network: this application trusts a reverse proxy.
-
-## 7. Enable phone uploads and QR (optional development test)
-
-Install `cloudflared` using the official Linux instructions for your architecture: https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/ . Check `uname -m` and `cloudflared --version`. Then, while Gunicorn is running, in a separate terminal:
-
-```bash
-cd ~/printing-kiosk
-source venv/bin/activate
-python run_quick_tunnel.py
-```
-
-Open or refresh `/kiosk`. The helper writes the generated upload URL and QR into `static/`; the kiosk polls every 10 seconds. Scan from your phone. The public URL changes when the tunnel restarts. Stop the helper with Ctrl+C when finished. Quick Tunnels expose the application routes; use only synthetic PDFs and test payments. Do not share the URL publicly.
-
-## 8. Complete a physical end-to-end test
-
-1. Upload a one-page dummy PDF from the phone (or local upload page).
-2. Choose one copy and single-sided printing; check the price (default ₹2/page/copy).
-3. Complete a Razorpay Test Mode payment using its test payment details; obtain the PIN.
-4. Select the document on `/kiosk`, enter the PIN and submit once.
-5. Check the physical page and order status, then check `lpstat -t` and `logs/app.log`.
-6. Try a wrong PIN, duplicate release and printer offline scenario with dummy orders. Test double-sided output only if supported. Never blindly retry a job after a timeout; reconcile with CUPS first.
-
-Smoke tests do not perform real payments or print. A successful CUPS submission is not proof of physical output.
-
-## 9. Automatic backend startup (systemd)
-
-Stop the manual Gunicorn process with Ctrl+C before installing the service. From the project directory, as your normal user:
-
-```bash
-cd ~/printing-kiosk
-mkdir -p database uploads logs
-chmod 700 database uploads logs
-chmod 600 .env
-sudo usermod -aG lp "$USER"
 PROJECT_DIR="$(pwd -P)"
-sed -e "s|/home/YOUR_LINUX_USER/printing-kiosk|$PROJECT_DIR|g" \
-    -e "s|YOUR_LINUX_USER|$USER|g" \
-    deploy/printing-kiosk.service > /tmp/printing-kiosk.service
-sudo install -m 644 /tmp/printing-kiosk.service /etc/systemd/system/printing-kiosk.service
+sed -e "s|/home/YOUR_LINUX_USER/printing-kiosk|$PROJECT_DIR|g" -e "s|YOUR_LINUX_USER|$USER|g" deploy/printing-kiosk.service | sudo tee /etc/systemd/system/printing-kiosk.service >/dev/null
 sudo systemctl daemon-reload
 sudo systemctl enable --now printing-kiosk
-systemctl status printing-kiosk --no-pager
 curl http://127.0.0.1:5000/health
 ```
 
-Use a conventional project path without spaces for these unit templates. The provided service uses the project's virtual environment and runs under your own Linux account. Inspect failures with `sudo journalctl -u printing-kiosk -n 100 --no-pager`.
+Expected `{"status":"ok"}`. If starting, retry after a few seconds. Do not launch Gunicorn manually while this service is active. Keep port 5000 bound to localhost.
 
-## 10. Automatic QR tunnel (optional, temporary testing only)
+## 5. Enable local Wi-Fi and restricted public proxy
 
-This additional service starts the existing Quick Tunnel helper on boot. It is not needed for local printing. Stop the manually running helper first; do not run multiple tunnels for the same test. Skip this section if you do not want public access after reboot.
+```bash
+ip -4 route
+hostname -I
+nano deploy/printing-kiosk-lan.conf
+```
+
+Replace the example `192.168.29.0/24` with your trusted LAN subnet (from `ip -4 route`). Do not use `allow all`. Then:
+
+```bash
+for name in printing-kiosk-lan printing-kiosk-public; do
+  sudo install -m 644 "deploy/$name.conf" "/etc/nginx/sites-available/$name"
+  sudo ln -sfn "/etc/nginx/sites-available/$name" "/etc/nginx/sites-enabled/$name"
+done
+sudo nginx -t && sudo systemctl enable --now nginx && sudo systemctl reload nginx
+```
+
+On a device connected to the same Wi-Fi, open `http://PI_IP:8080/kiosk` and `http://PI_IP:8080/admin`. Replace PI_IP with the LAN IP. Reserve this IP in your router if possible. HTTP is for trusted local networks only.
+
+Test the public proxy before enabling any tunnel:
+
+```bash
+for path in / /admin /kiosk /api/admin /api/kiosk /admin/logs /verify-pin; do
+  printf '%s ' "$path"
+  curl -s -o /dev/null -w '%{http_code}\n' "http://127.0.0.1:8081$path"
+done
+```
+
+Expect 200 for `/` (503 if maintenance is on), 403 for every other listed path. Stop if this is not true. Public port 8081 listens on localhost only and allows upload, payment verification and CSS. Never point a public tunnel at 5000 or 8080.
+
+## 6. Public upload tunnel and automatic QR
+
+Install cloudflared from the official Debian package repository (or follow https://pkg.cloudflare.com/ for other supported distributions):
+
+```bash
+sudo mkdir -p --mode=0755 /usr/share/keyrings
+curl -fsSL https://pkg.cloudflare.com/cloudflare-main.gpg | sudo tee /usr/share/keyrings/cloudflare-main.gpg >/dev/null
+echo "deb [signed-by=/usr/share/keyrings/cloudflare-main.gpg] https://pkg.cloudflare.com/cloudflared any main" | sudo tee /etc/apt/sources.list.d/cloudflared.list
+sudo apt update
+sudo apt install -y cloudflared
+cloudflared --version
+```
+
+Ensure cloudflared is available to systemd (normally `/usr/bin/cloudflared`).
 
 ```bash
 cd ~/printing-kiosk
 PROJECT_DIR="$(pwd -P)"
-CLOUDFLARED_DIR="$(dirname "$(command -v cloudflared)")"
-```
-
-Confirm `cloudflared` is installed before continuing. Create the unit:
-
-```bash
-sudo tee /etc/systemd/system/printing-kiosk-quick-tunnel.service >/dev/null <<UNIT
-[Unit]
-Description=Printing Kiosk temporary QR tunnel
-After=network-online.target printing-kiosk.service
-Wants=network-online.target
-Requires=printing-kiosk.service
-
-[Service]
-Type=simple
-User=$USER
-WorkingDirectory=$PROJECT_DIR
-Environment=PATH=$CLOUDFLARED_DIR:/usr/local/bin:/usr/bin:/bin
-ExecStart=$PROJECT_DIR/venv/bin/python $PROJECT_DIR/run_quick_tunnel.py
-KillSignal=SIGINT
-Restart=always
-RestartSec=10
-
-[Install]
-WantedBy=multi-user.target
-UNIT
+sed -e "s|/home/YOUR_LINUX_USER/printing-kiosk|$PROJECT_DIR|g" -e "s|YOUR_LINUX_USER|$USER|g" deploy/printing-kiosk-tunnel.service | sudo tee /etc/systemd/system/printing-kiosk-tunnel.service >/dev/null
 sudo systemctl daemon-reload
-sudo systemctl enable --now printing-kiosk-quick-tunnel
-sudo journalctl -u printing-kiosk-quick-tunnel -n 50 --no-pager
+sudo systemctl enable --now printing-kiosk-tunnel
+journalctl -u printing-kiosk-tunnel -n 40 --no-pager
 ```
 
-To disable public access: `sudo systemctl disable --now printing-kiosk-quick-tunnel`. If the helper was killed abruptly, remove stale `static/kiosk-url.txt` and `static/kiosk-qr.png` after stopping it. The included named-tunnel template is a separate option requiring a Cloudflare domain and credentials; the current kiosk QR validation only accepts Quick Tunnel hostnames, so a named tunnel does not provide automatic QR functionality without code changes.
+Stop any old manual/legacy kiosk tunnel first. Do not disable unrelated shared tunnels. Open local `/kiosk` and scan the QR using mobile data. Confirm upload opens and public `/admin`, `/kiosk`, `/api/admin`, `/api/kiosk`, `/admin/logs` and `/verify-pin` are forbidden. Test PDF upload, Razorpay test payment, PIN, physical printing and history. Quick Tunnel URLs change on restart; QR updates automatically. Quick Tunnels are for development, not production.
 
-## 11. Reboot and verify
+## 7. Optional private remote admin (Tailscale)
+
+Use Tailscale Serve, not Funnel or router port forwarding. Install Tailscale from https://tailscale.com/download on the Pi and your admin phone/laptop, sign in to the same tailnet, restrict access to trusted operator devices in tailnet policy, and enable HTTPS certificates when prompted. If already installed, check existing Serve configuration first and use an unused HTTPS port (8443 here).
 
 ```bash
-sudo reboot
+cd ~/printing-kiosk
+sudo install -m 644 deploy/printing-kiosk-remote-admin.conf /etc/nginx/sites-available/printing-kiosk-remote-admin
+sudo ln -sfn /etc/nginx/sites-available/printing-kiosk-remote-admin /etc/nginx/sites-enabled/printing-kiosk-remote-admin
+sudo nginx -t && sudo systemctl reload nginx
+sudo tailscale serve status
+sudo tailscale serve --bg --https=8443 http://127.0.0.1:8082
 ```
 
-Reconnect after reboot, then:
+Open the HTTPS URL printed by Serve, with `/admin` appended. Verify from mobile data with Tailscale connected; the same URL should be inaccessible without tailnet access. The app still requires its admin password. Serve persists across reboots. To stop this specific listener: `sudo tailscale serve --https=8443 off`. Do not use Funnel. Do not overwrite an existing listener. Public Cloudflare admin routes remain blocked.
+
+## 8. Updating an existing installation
+
+Back up privately before updating. Stop the kiosk tunnel and backend (do not stop unrelated services). Copy `.env`, `database/`, `uploads/`, `logs/` outside the Git directory with restricted permissions, including any SQLite WAL files. Resolve local source changes before pulling; do not reset or delete runtime files.
 
 ```bash
-systemctl is-active cups printing-kiosk
-systemctl is-enabled printing-kiosk
-curl http://127.0.0.1:5000/health
-lpstat -t
+cd ~/printing-kiosk
+git status
+git pull --ff-only origin main
+source venv/bin/activate
+python -m pip install -r requirements.txt
+python -m unittest discover -s tests -v
 ```
 
-If using the optional QR service, check `systemctl status printing-kiosk-quick-tunnel --no-pager` and scan the new QR. Repeat a dummy physical print. Backend startup does not automatically launch a desktop browser; on a graphical Linux device open `/kiosk` and use browser fullscreen, or configure desktop-specific autostart separately.
+Reinstall updated Nginx and systemd configuration using sections 4–6 (and 7 if wanted), preserving your actual LAN subnet. If updating from the previously tested Pi configuration, the existing service name is `printing-kiosk-tunnel`. An older guide used `printing-kiosk-quick-tunnel`; stop/disable that unit if it exists and belongs to this kiosk, so there is only one tunnel. Check `.env` has empty LAN_UPLOAD_URL. Restart the backend and tunnel, then repeat access and print tests. Do not start the public tunnel if the proxy restriction test fails.
 
-## 12. Routine operation and troubleshooting
+## 9. Admin controls and printer status
 
-| Problem | Check |
-|---|---|
-| App will not start | `.env`, virtual environment, `sudo journalctl -u printing-kiosk -n 100` |
-| Printer missing | USB/network connection, `lpinfo -v`, model driver |
-| Wrong queue / print fails | `lpstat -t`, exact `PRINTER_NAME`, CUPS logs |
-| Payment fails | Razorpay Test Mode credentials and internet connection |
-| QR missing | Helper/service logs, internet access, generated static files |
-| Port 5000 busy | `sudo ss -ltnp` and identify the old process before stopping it |
+Log in to `/admin`. **Turn system OFF** pauses new uploads and PIN print releases; **Turn system ON** resumes them. The setting survives restarts and Clear All Orders. Admin remains reachable, payment callbacks for existing orders remain allowed, and already submitted CUPS jobs are not cancelled. Pending orders/PINs can still expire normally; contact affected customers and reconcile payments. This is not a physical power switch, emergency stop or refund function.
 
-After editing `.env` or application code, run `sudo systemctl restart printing-kiosk`. For updates, back up `.env`, database, uploads and logs privately; preserve them unless intentionally conducting a clean test. Reinstall changed requirements and rerun smoke tests.
+Printer state comes from CUPS (`lpstat -p QUEUE -l` and `lpstat -a QUEUE`), refreshed with the dashboard. IDLE does not guarantee physical connectivity, paper or toner. Check printer hardware and CUPS if needed. Order logs retain one summary row per order; clearing live orders does not erase history.
 
-## 13. Before real customer use
+## 10. Start, stop and manage automation
 
-This release is a development prototype. The public tunnel exposes kiosk/order metadata and PIN endpoints; restrict operator-only routes and review access control, CSRF, payment reconciliation, duplicate-print recovery, privacy, dependency security and retention. Confirm monochrome and duplex settings on each printer. Do not use real payments or customer documents until these issues are resolved. See `SECURITY.md` for details.
+```bash
+# Enable auto-start AND start now
+sudo systemctl enable --now cups cups.socket nginx printing-kiosk
+sudo systemctl enable --now printing-kiosk-tunnel
+
+# Disable automatic public access AND stop now
+sudo systemctl disable --now printing-kiosk-tunnel
+
+# Disable backend auto-start AND stop now (also stop tunnel first)
+sudo systemctl disable --now printing-kiosk
+
+# Start backend/tunnel now without changing boot enablement
+sudo systemctl start printing-kiosk
+sudo systemctl start printing-kiosk-tunnel
+
+# Stop only temporarily (boot settings unchanged)
+sudo systemctl stop printing-kiosk-tunnel
+sudo systemctl stop printing-kiosk
+
+# Restart after source or .env updates
+sudo systemctl restart printing-kiosk
+sudo systemctl restart printing-kiosk-tunnel
+
+# Inspect boot settings, running status and logs
+systemctl is-enabled cups cups.socket printing-kiosk nginx printing-kiosk-tunnel
+systemctl is-active cups cups.socket printing-kiosk nginx printing-kiosk-tunnel
+journalctl -u printing-kiosk -n 50 --no-pager
+journalctl -u printing-kiosk-tunnel -n 50 --no-pager
+```
+
+For a dedicated kiosk only, if you also want to stop/disable shared infrastructure: `sudo systemctl disable --now nginx cups.path cups.socket cups.service`. This affects other sites/printers on the machine. Re-enable with `sudo systemctl enable --now cups.path cups.socket cups.service nginx`. CUPS can be socket-activated and may be inactive while idle. If stopping a tunnel leaves a stale QR, remove `static/kiosk-url.txt` and `static/kiosk-qr.png` after the tunnel stops.
+
+## 11. Final cold boot test
+
+Use `sudo poweroff`, wait for shutdown, disconnect and reconnect power. Without SSH, open local kiosk/admin, scan the new QR on mobile data, check public forbidden routes, perform a dummy test payment and print, verify order history and maintenance mode persistence. Then check the services and `/health` using the commands above. Remote admin is optional and should be tested independently. A systemd backend does not automatically launch a graphical browser.
+
+This is a prototype. Review SECURITY.md before real payments or documents. Real-world printer compatibility, payment reconciliation, privacy, network access and reliable recovery need separate validation.

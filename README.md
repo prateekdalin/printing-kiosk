@@ -18,9 +18,11 @@ A Raspberry Pi–hosted self-service PDF printing system. Customers upload a PDF
 ```mermaid
 flowchart LR
     Phone[Customer phone] --> Tunnel[Cloudflare Tunnel]
-    Tunnel --> Flask[Flask application on Raspberry Pi]
-    Kiosk[Kiosk browser] --> Flask
-    Admin[Admin browser] --> Flask
+    Tunnel --> Public[Restricted Nginx 8081]
+    Public --> Flask[Flask application on Raspberry Pi]
+    Kiosk[Kiosk browser] --> LAN[LAN Nginx 8080]
+    LAN --> Flask
+    Admin[Admin browser] --> LAN
     Flask --> SQLite[(SQLite orders)]
     Flask --> Files[Temporary PDF storage]
     Flask <--> Pay[Razorpay]
@@ -31,38 +33,7 @@ flowchart LR
 
 ## Setup (Linux / Raspberry Pi)
 
-Requires Python 3.10+ (3.11 recommended), CUPS, an installed printer queue, and Razorpay test credentials. Install `cloudflared` separately if remote access is needed.
-
-```bash
-sudo apt update
-sudo apt install python3-venv cups cups-client
-python3 -m venv venv
-source venv/bin/activate
-python -m pip install -r requirements.txt
-cp .env.example .env
-chmod 600 .env
-python -c 'import secrets; print(secrets.token_hex(32))'
-lpstat -p -d
-nano .env
-```
-
-Paste the generated secret into `FLASK_SECRET_KEY`, choose a strong admin password, enter your Razorpay **test** keys, and set `PRINTER_NAME` to your CUPS queue. Configure the printer in CUPS before proceeding. Never commit `.env`.
-
-Start locally:
-
-```bash
-gunicorn --workers 1 --threads 4 --timeout 120 --bind 127.0.0.1:5000 wsgi:app
-```
-
-Open `http://127.0.0.1:5000/kiosk` on the Pi. From another terminal, activate the same virtual environment and run `python run_quick_tunnel.py` to generate a temporary public upload URL and QR. The QR is removed on normal tunnel exit. Quick Tunnels are intended for testing, not production. See [deployment instructions](DEPLOYMENT.md) before exposing the app publicly.
-
-| Route | Purpose |
-|---|---|
-| `/` | Customer upload |
-| `/kiosk` | Document selection and PIN release |
-| `/admin` | Operator login and dashboard |
-| `/health` | Basic application health |
-| `/api/kiosk` | Live kiosk data |
+Follow [DEPLOYMENT.md](DEPLOYMENT.md) for the complete installation, CUPS configuration, LAN access, restricted public upload tunnel, optional private remote admin, and automatic startup controls. Gunicorn stays on localhost; public traffic must use the restricted Nginx proxy. The admin dashboard includes persistent maintenance mode and CUPS queue status.
 
 ## Workflow
 

@@ -9,6 +9,8 @@ import time
 from pathlib import Path
 
 import qrcode
+from urllib.request import urlopen
+from urllib.error import HTTPError
 
 PROJECT_DIR = Path(__file__).resolve().parent
 STATIC_DIR = PROJECT_DIR / "static"
@@ -40,7 +42,28 @@ def publish_url(url):
 
 def main():
     remove_old_public_link()
-    command = ["cloudflared", "tunnel", "--url", "http://localhost:5000"]
+    try:
+        with urlopen("http://127.0.0.1:8081/", timeout=5) as response:
+            if response.status != 200:
+                return 1
+    except HTTPError as exc:
+        if exc.code != 503:  # Maintenance mode is an intentional response.
+            return 1
+    except OSError:
+        print("Restricted public proxy not available", file=sys.stderr)
+        return 1
+    for path in ("/admin", "/kiosk", "/api/kiosk", "/admin/logs"):
+        try:
+            with urlopen("http://127.0.0.1:8081" + path, timeout=5):
+                pass
+        except HTTPError as exc:
+            if exc.code == 403:
+                continue
+        except OSError:
+            pass
+        print("Public proxy did not block " + path, file=sys.stderr)
+        return 1
+    command = ["cloudflared", "tunnel", "--url", "http://127.0.0.1:8081"]
     print("Starting Cloudflare Quick Tunnel...", flush=True)
     print("Keep this terminal/process running while the public link is needed.\n", flush=True)
 
