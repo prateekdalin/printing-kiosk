@@ -22,6 +22,7 @@ class SmokeTests(unittest.TestCase):
                        ADMIN_PASSWORD='test-password', RAZORPAY_KEY_ID='rzp_test_fake',
                        RAZORPAY_KEY_SECRET='fake-secret')
             script = '''
+import csv, io
 from unittest.mock import patch
 from app import app, init_db, get_db
 init_db()
@@ -52,7 +53,13 @@ with patch('app.refresh_cups_statuses'):
         assert db.execute('SELECT COUNT(*) FROM orders').fetchone()[0] == 0
         assert db.execute('SELECT COUNT(*) FROM order_history').fetchone()[0] == 5
     assert b'dummy.pdf' in c.get('/admin/logs').data
-    assert b'ORDER_REMOVED' in c.get('/admin/logs/download').data
+    rows = list(csv.DictReader(io.StringIO(c.get('/admin/logs/download').data.decode())))
+    assert len(rows) == 1
+    assert rows[0]['Order number'] == 'TEST-1'
+    assert rows[0]['Order status'] == 'COMPLETED'
+    assert rows[0]['Payment status'] == 'PAID'
+    assert rows[0]['Removed at (UTC)']
+    assert c.get('/admin/logs').data.count(b'dummy.pdf') == 1
     with patch('app.LAN_UPLOAD_URL', 'http://192.168.29.33:8080'):
         assert c.get('/api/upload-link').json['url'] == 'http://192.168.29.33:8080/'
         assert c.get('/api/upload-qr.png').data.startswith(bytes.fromhex('89504e47'))

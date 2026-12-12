@@ -876,13 +876,28 @@ def admin_api():
     return response
 
 
+# One visible row per order; retain the underlying audit trail.
+ORDER_SUMMARY_SQL = """
+    WITH summary AS (
+        SELECT order_id, MIN(event_at) AS created_at,
+               MAX(id) AS latest_id,
+               MAX(CASE WHEN event = 'ORDER_REMOVED' THEN event_at END) AS removed_at
+        FROM order_history GROUP BY order_id
+    )
+    SELECT s.created_at, h.event_at AS updated_at, h.order_id, h.filename,
+           h.status, h.payment_status, h.cups_job_id, h.print_error, s.removed_at
+    FROM summary s JOIN order_history h ON h.id = s.latest_id
+    ORDER BY h.id DESC
+"""
+
+
 @app.route("/admin/logs")
 @admin_required
 def admin_logs():
     conn = get_db()
     try:
         page = max(1, min(request.args.get("page", 1, type=int), 1000000))
-        rows = conn.execute("SELECT * FROM order_history ORDER BY id DESC LIMIT 101 OFFSET ?", ((page - 1) * 100,)).fetchall()
+        rows = conn.execute(ORDER_SUMMARY_SQL + " LIMIT 101 OFFSET ?", ((page - 1) * 100,)).fetchall()
     finally:
         conn.close()
     return render_template("admin_logs.html", events=rows[:100], page=page, has_next=len(rows)>100)
@@ -893,12 +908,12 @@ def admin_logs():
 def download_order_logs():
     conn = get_db()
     try:
-        rows = conn.execute("SELECT event_at, order_id, filename, event, status, payment_status, cups_job_id, print_error FROM order_history ORDER BY id").fetchall()
+        rows = conn.execute(ORDER_SUMMARY_SQL).fetchall()
     finally:
         conn.close()
     output = io.StringIO(newline="")
     writer = csv.writer(output)
-    writer.writerow(["Timestamp (UTC)", "Order number", "PDF name", "Event", "Order status", "Payment status", "CUPS job", "Print error"])
+    writer.writerow(["First recorded (UTC)", "Last updated (UTC)", "Order number", "PDF name", "Order status", "Payment status", "CUPS job", "Print error", "Removed at (UTC)"])
     def safe_cell(value):
         value = "" if value is None else str(value)
         return "'" + value if value.lstrip().startswith(("=", "+", "-", "@")) or value.startswith(("\t", "\r", "\n")) else value
