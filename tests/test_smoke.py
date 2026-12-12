@@ -27,7 +27,7 @@ from unittest.mock import patch
 from app import app, init_db, get_db
 init_db()
 app.testing = True
-with patch('app.refresh_cups_statuses'):
+with patch('app.refresh_cups_statuses'), patch('app.printer_status', return_value={'state':'IDLE','detail':'mocked'}):
     c = app.test_client()
     assert c.get('/health').json == {'status': 'ok'}
     assert c.get('/').status_code == 200
@@ -42,6 +42,19 @@ with patch('app.refresh_cups_statuses'):
     assert c.post('/admin', data={'password':'wrong'}).status_code == 401
     assert c.post('/admin', data={'password':'test-password'}).status_code == 302
     assert c.get('/api/admin').status_code == 200
+    assert c.post('/admin/system', data={'enabled':'0'}).status_code == 403
+    assert c.get('/admin').status_code == 200
+    with c.session_transaction() as sess:
+        csrf = sess['maintenance_csrf']
+    assert c.post('/admin/system', data={'enabled':'0','csrf':csrf}).status_code == 302
+    init_db()
+    assert c.get('/').status_code == 503
+    assert c.post('/upload').status_code == 503
+    assert c.post('/verify-pin').status_code == 503
+    assert c.get('/api/admin').json['enabled'] is False
+    assert c.get('/admin').status_code == 200
+    assert c.post('/admin/system', data={'enabled':'1','csrf':csrf}).status_code == 302
+    assert c.get('/').status_code == 200
     with get_db() as db:
         db.execute("INSERT INTO orders (order_id,filename,status,payment_status) VALUES ('TEST-1','dummy.pdf','PAYMENT_PENDING','PENDING')")
         db.execute("UPDATE orders SET status='UPLOADED', payment_status='PAID' WHERE order_id='TEST-1'")
